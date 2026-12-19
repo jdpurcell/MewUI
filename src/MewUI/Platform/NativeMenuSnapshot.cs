@@ -194,9 +194,11 @@ internal sealed class NativeMenuSnapshot
 
     private readonly CommandRouter _router;
     private readonly CommandTarget _target;
-    private readonly Window? _gestureWindow;
+    private readonly object? _argument;
     private readonly double _iconSizeDip;
     private readonly double _iconScale;
+
+    public Window? Window { get; }
 
     /// <param name="router">The router the entries' commands resolve and run through.</param>
     /// <param name="target">The target they resolve against.</param>
@@ -207,7 +209,8 @@ internal sealed class NativeMenuSnapshot
     {
         _router = router;
         _target = target;
-        _gestureWindow = gestureWindow;
+        Window = gestureWindow;
+        _argument = target.OriginElement is Element origin ? CommandRouter.ResolveArgument(origin) : null;
         _iconSizeDip = iconSizeDip;
         _iconScale = iconScale > 0 ? iconScale : 1;
     }
@@ -241,12 +244,12 @@ internal sealed class NativeMenuSnapshot
             return;
         }
 
-        object? data = item.CommandData;
+        object? data = item.CommandData ?? _argument;
 
         // The native menu is still unwinding, and the command may remove the surface that owns it.
         dispatcher.BeginInvoke(() =>
         {
-            if (item.IsEnabled && (item.CanClick?.Invoke() ?? true))
+            if (Window?.IsClosed != true && item.IsEnabled && (item.CanClick?.Invoke() ?? true))
             {
                 _router.TryExecuteFromInput(command, _target, source: null, data);
             }
@@ -276,7 +279,7 @@ internal sealed class NativeMenuSnapshot
         KeyGesture? gesture = null;
         if (item.Command is Command command)
         {
-            enabled = enabled && _router.CanExecute(command, _target, item.CommandData);
+            enabled = enabled && _router.CanExecute(command, _target, item.CommandData ?? _argument);
             gesture = ResolveGesture(command, item.CommandData);
         }
 
@@ -297,8 +300,8 @@ internal sealed class NativeMenuSnapshot
     private KeyGesture? ResolveGesture(Command command, object? data)
     {
         KeyGesture gesture;
-        bool found = _gestureWindow != null
-            ? InputMapResolver.TryGetEffectiveGesture(_gestureWindow, command, _target.OriginElement, data, out gesture)
+        bool found = Window != null
+            ? InputMapResolver.TryGetEffectiveGesture(Window, command, _target.OriginElement, data, out gesture)
             : InputMapResolver.TryGetApplicationGesture(command, data, out gesture);
         return found ? gesture : null;
     }

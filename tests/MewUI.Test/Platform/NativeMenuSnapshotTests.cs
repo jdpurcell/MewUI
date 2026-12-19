@@ -138,6 +138,31 @@ public sealed class NativeMenuSnapshotTests
         });
     }
 
+    private sealed class ArgumentHost : StackPanel, ICommandArgumentSource
+    {
+        public object? CommandArgument { get; set; }
+    }
+
+    [TestMethod]
+    public void UsesTheCapturedTargetArgumentUnlessTheItemSuppliesData()
+    {
+        Run((app, turns) =>
+        {
+            var command = new Command("test.nativeMenu.argument");
+            var host = new ArgumentHost { CommandArgument = "selection" };
+            var received = new List<string>();
+            host.Commands.Register<string>(command, received.Add);
+            var snapshot = new NativeMenuSnapshot(app.CommandRouter, CommandTarget.From(host), null, 16, 1);
+            var entries = snapshot.Read(new Menu().Item(command).Item("Other", command, "explicit"));
+            Assert.IsTrue(entries[0].IsEnabled);
+            host.CommandArgument = "changed";
+            snapshot.Invoke(entries[0]);
+            snapshot.Invoke(entries[1]);
+            turns.RunAll();
+            CollectionAssert.AreEqual(new[] { "selection", "explicit" }, received);
+        });
+    }
+
     [TestMethod]
     public void DrawsIcons_AndTellsAGlyphFromAColoredIcon()
     {

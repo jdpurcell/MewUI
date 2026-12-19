@@ -32,7 +32,7 @@ internal static class MacOSKeyEquivalents
 
         // A lowercase letter with the Shift bit, not an uppercase one: AppKit reads an uppercase letter as Shift by itself.
         keyEquivalent = character.ToString();
-        var modifiers = gesture.Modifiers;
+        var modifiers = gesture.Resolve().Modifiers;
         if ((modifiers & ModifierKeys.Shift) != 0)
         {
             modifierMask |= SHIFT_MASK;

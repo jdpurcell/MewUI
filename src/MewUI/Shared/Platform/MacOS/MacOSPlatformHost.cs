@@ -12,6 +12,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
     private readonly List<MacOSWindowBackend> _renderBackends = new();
     private long _nextInputRoutingOrder;
     private MacOSDispatcher? _dispatcher;
+    private MacOSMainMenuBackend? _mainMenu;
     private Application? _app;
     private bool _running;
     // Refresh rate in Hz, 0 before it is read and -1 when the display reports no usable rate.
@@ -26,6 +27,25 @@ public sealed class MacOSPlatformHost : IPlatformHost
     public MacOSPlatformHost()
     {
         MacOSInterop.EnsureApplicationInitialized();
+    }
+
+    internal static MacOSPlatformHost? RunningHost { get; private set; }
+
+    internal Window? MenuWindow
+    {
+        get
+        {
+            var backend = GetTopModalBackend() ?? _windows.GetValueOrDefault(MacOSInterop.GetKeyWindow());
+            return backend is { IsEnabled: true, Window.IsClosed: false, Window.IsNonActivatingSurface: false }
+                ? backend.Window : null;
+        }
+    }
+
+    internal void SetMainMenu(MacOSMainMenu? menu)
+    {
+        _mainMenu?.Dispose();
+        _mainMenu = menu == null ? null : new MacOSMainMenuBackend(this, menu);
+        _mainMenu?.Sync();
     }
 
     internal const string SystemFontFamily = ".AppleSystemUIFont";
@@ -370,6 +390,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
             // Install the dispatcher as the SynchronizationContext so await continuations return to the UI thread.
             SynchronizationContext.SetSynchronizationContext(_dispatcher);
 
+            RunningHost = this;
             // Note: Window backend will create NSWindow on Show().
             app.OnHostLoopStarting(mainWindow);
 
@@ -378,6 +399,8 @@ public sealed class MacOSPlatformHost : IPlatformHost
         }
         finally
         {
+            RunningHost = null;
+            SetMainMenu(null);
             app.Dispatcher = null;
             _dispatcher = null;
             _app = null;
@@ -788,6 +811,7 @@ public sealed class MacOSPlatformHost : IPlatformHost
         DrainEvents();
         _dispatcher!.ProcessWorkItems();
         CleanupClosedWindows();
+        _mainMenu?.Sync();
         if (Interlocked.Exchange(ref _themeUpdateRequested, 0) != 0)
         {
             TryUpdateSystemTheme();
@@ -1132,6 +1156,20 @@ public sealed class MacOSPlatformHost : IPlatformHost
         if (type != 10)
         {
             return false;
+        }
+
+        // AppKit normally matches menu shortcuts in sendEvent:, which this loop skips for key input.
+        const ulong Command = 1UL << 20;
+        // A pending sequence owns its next stroke, even if that stroke alone is a menu shortcut.
+        if (_mainMenu != null &&
+            (_windows.Count == 0 || (MacOSInterop.GetEventModifierFlags(ev) & Command) != 0) &&
+            _windows.GetValueOrDefault(windowKey)?.Window.TryGetPendingKeySequence(out _) != true)
+        {
+            _mainMenu.Sync();
+            if (_mainMenu.PerformKeyEquivalent(ev))
+            {
+                return true;
+            }
         }
 
         if (!MacOSInterop.TryHandleSystemKeyEvent(ev))

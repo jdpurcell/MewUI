@@ -294,6 +294,40 @@ menu.Items(
     new MenuItem("200%", setZoom, 200).IsCheckable().BindIsChecked(zoom, chosen => chosen == 200));
 ```
 
+## Native macOS menu bar
+
+With `Aprillz.MewUI.Platform.MacOS`, install a menu on the UI thread during startup. Compose it separately from the in-window `MenuBar` and share the commands. AppKit supplies the window list for `WindowMenu()`. Use `HelpMenu(menu)` to register the Help menu.
+
+```csharp
+var app = Application.Current;
+var newWindow = new Command("file.newWindow", "New Window");
+var settings = new Command("app.settings", "Settings…");
+var save = new Command("file.save", "_Save");
+
+app.Commands.Register(newWindow, OpenWindow);
+app.Commands.Register(settings, ShowSettings);
+app.InputMap.Map(newWindow, new KeyGesture(Key.N, ModifierKeys.Primary));
+app.InputMap.Map(settings, new KeyGesture(Key.Comma, ModifierKeys.Primary));
+app.InputMap.Map(save, new KeyGesture(Key.S, ModifierKeys.Primary));
+
+app.SetMacOSMainMenu(new MacOSMainMenu("Notes")
+    .ApplicationMenu(new Menu().Item(settings))
+    .Menu("File", new Menu().Item(newWindow).Separator().Item(save))
+    .Menu("Edit", new Menu().Item(StandardCommands.Cut)
+        .Item(StandardCommands.Copy).Item(StandardCommands.Paste))
+    .WindowMenu());
+```
+
+Register the same `save` command on each document window. The key window's focused context handles commands first. With no window, only application handlers remain available. To keep New Window and Settings usable after the last window closes, choose `ShutdownMode.OnExplicitShutdown`. Quit follows the usual cancellable shutdown path.
+
+For a menu whose contents vary by window, use `.Menu("_View", window => (window as EditorWindow)?.BuildViewMenu())`. The provider receives the window used to resolve commands, or `null` for application-only routing. Return a fallback menu or `null` to leave the menu empty. Keep providers inexpensive and free of side effects. They run at installation, on menu updates and during shortcut lookup. In menu titles, `_` marks an access key and `__` displays a literal underscore.
+
+Compose the top level before installation. MewUI reads the contents of each `Menu` again when it opens. Use `window.SetMacOSMainMenu(otherMenu)` for a complete override and pass `null` to inherit the application menu again. Passing `null` to the application removes the bar.
+
+The application menu adds Services, Hide, Hide Others, Show All and Quit after your items. Pass `includeServices: false` to `ApplicationMenu` to omit Services.
+
+For native customization, `OnNativeMenuCreated` receives the installed root `NSMenu` as a borrowed `nint` each time the definition is installed. Use it only inside the callback. AppKit may add items later. MewUI refreshes its own items and can replace them when the menu structure changes.
+
 ## ContextMenu placement
 
 A `ContextMenu` opens with `Show(placementTarget)`. `Placement` decides where it appears.

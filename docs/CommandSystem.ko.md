@@ -294,6 +294,40 @@ menu.Items(
     new MenuItem("200%", setZoom, 200).IsCheckable().BindIsChecked(zoom, chosen => chosen == 200));
 ```
 
+## macOS 네이티브 메뉴 막대
+
+`Aprillz.MewUI.Platform.MacOS` 패키지를 사용하면 앱 시작 시 UI 스레드에서 메뉴를 설치할 수 있습니다. 창 안의 `MenuBar`와 별도로 구성하고 명령을 공유합니다. `WindowMenu()`에는 AppKit이 창 목록을 채웁니다. 도움말 메뉴는 `HelpMenu(menu)`로 등록합니다.
+
+```csharp
+var app = Application.Current;
+var newWindow = new Command("file.newWindow", "New Window");
+var settings = new Command("app.settings", "Settings…");
+var save = new Command("file.save", "_Save");
+
+app.Commands.Register(newWindow, OpenWindow);
+app.Commands.Register(settings, ShowSettings);
+app.InputMap.Map(newWindow, new KeyGesture(Key.N, ModifierKeys.Primary));
+app.InputMap.Map(settings, new KeyGesture(Key.Comma, ModifierKeys.Primary));
+app.InputMap.Map(save, new KeyGesture(Key.S, ModifierKeys.Primary));
+
+app.SetMacOSMainMenu(new MacOSMainMenu("Notes")
+    .ApplicationMenu(new Menu().Item(settings))
+    .Menu("File", new Menu().Item(newWindow).Separator().Item(save))
+    .Menu("Edit", new Menu().Item(StandardCommands.Cut)
+        .Item(StandardCommands.Copy).Item(StandardCommands.Paste))
+    .WindowMenu());
+```
+
+각 문서 창에 같은 `save` 명령을 등록합니다. 키 창에서 포커스를 가진 요소의 문맥부터 처리기를 찾습니다. 창이 없으면 애플리케이션 처리기만 사용할 수 있습니다. 마지막 창을 닫은 뒤에도 새 창과 설정 명령을 사용하려면 `ShutdownMode.OnExplicitShutdown`을 선택합니다. 종료 명령은 기존의 취소 가능한 종료 절차를 따릅니다.
+
+창마다 내용이 다른 메뉴는 `.Menu("_View", window => (window as EditorWindow)?.BuildViewMenu())`로 구성합니다. 공급자는 명령을 해석할 때 사용하는 창을 받으며, 앱에서만 명령을 찾을 때는 `null`을 받습니다. 이때 기본 메뉴를 반환하거나 `null`을 반환해 메뉴를 비워 둘 수 있습니다. 메뉴 설치, 갱신 및 단축키 조회 시 호출되므로 공급자는 가볍고 부수 효과가 없도록 작성합니다. 메뉴 제목에서 `_`는 액세스 키를 표시하고 `__`는 밑줄 문자 하나로 표시됩니다.
+
+최상위 메뉴는 설치 전에 구성합니다. 각 `Menu`의 내용은 열 때마다 다시 읽습니다. `window.SetMacOSMainMenu(otherMenu)`로 창별 메뉴 전체를 지정하고 `null`을 전달하면 다시 앱 메뉴를 상속합니다. 애플리케이션에 `null`을 전달하면 메뉴 막대를 제거합니다.
+
+앱 메뉴에는 지정한 항목 뒤에 서비스, 가리기, 기타 가리기, 모두 보기, 종료가 추가됩니다. 서비스를 제외하려면 `ApplicationMenu`에 `includeServices: false`를 전달합니다.
+
+`OnNativeMenuCreated`는 메뉴를 설치할 때마다 루트 `NSMenu`의 핸들(`nint`)을 전달합니다. 소유권은 이전되지 않으며 콜백 안에서만 사용합니다. AppKit이 나중에 항목을 추가할 수 있습니다. MewUI는 관리하는 항목을 갱신하며 메뉴 구조가 바뀌면 교체할 수 있습니다.
+
 ## ContextMenu 배치
 
 `ContextMenu`는 `Show(placementTarget)`로 엽니다. 어디에 뜰지는 `Placement`가 정합니다.
